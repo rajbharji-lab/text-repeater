@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Repeat Text Generator</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#06b6d4;--muted:#9ca3af;--glass:rgba(255,255,255,0.03)}
+    html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{background:linear-gradient(180deg,#071027 0%, #001021 100%);color:#e6eef6;display:flex;align-items:center;justify-content:center;padding:24px}
+    .card{width:100%;max-width:880px;background:var(--card);border-radius:12px;padding:18px;box-shadow:0 6px 30px rgba(2,6,23,0.6);}
+    h1{margin:0 0 8px;font-size:20px}
+    p.desc{margin:0 0 16px;color:var(--muted);font-size:13px}
+    label{display:block;margin:10px 0 6px;font-size:13px;color:var(--muted)}
+    input[type=text], textarea, input[type=number], select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:var(--glass);color:inherit;font-size:14px;box-sizing:border-box}
+    textarea{min-height:140px;resize:vertical}
+    .row{display:flex;gap:10px}
+    .col{flex:1}
+    .controls{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+    button{background:linear-gradient(90deg,var(--accent),#3b82f6);border:0;padding:10px 14px;border-radius:10px;color:#001;cursor:pointer;font-weight:600}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+    .output{margin-top:14px}
+    .meta{font-size:12px;color:var(--muted);margin-top:8px}
+    .badge{display:inline-block;padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.03);font-size:12px;color:var(--muted)}
+    footer{margin-top:16px;font-size:12px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Repeat Text Generator</h1>
+    <p class="desc">Type any text and generate it repeated as many times as you want. Copy to clipboard or download as <code>.txt</code>. Works offline in browser.</p>
+
+    <label for="text">Text to repeat</label>
+    <input id="text" type="text" placeholder="e.g. happy birthday 🎂😋" value="happy birthday 🎂😋" />
+
+    <div class="row" style="margin-top:6px">
+      <div class="col">
+        <label for="count">How many times</label>
+        <input id="count" type="number" min="1" max="1000000" value="5000" />
+      </div>
+      <div class="col">
+        <label for="format">Format</label>
+        <select id="format">
+          <option value="line">One per line (\n)</option>
+          <option value="inline">Single line (space separated)</option>
+          <option value="csv">CSV (comma separated)</option>
+        </select>
+      </div>
+    </div>
+
+    <label style="margin-top:10px"><input id="includeIndex" type="checkbox" /> <span style="vertical-align:middle;margin-left:8px;color:var(--muted);font-size:13px">Include 1-based index before each item (e.g. "1. text")</span></label>
+
+    <div class="controls">
+      <button id="generate">Generate</button>
+      <button id="copy" class="ghost">Copy output</button>
+      <button id="download" class="ghost">Download .txt</button>
+      <button id="clear" class="ghost">Clear output</button>
+      <div style="flex:1"></div>
+      <div class="badge" id="estimate">Estimated size: —</div>
+    </div>
+
+    <div class="output">
+      <label for="output">Output</label>
+      <textarea id="output" readonly placeholder="Generated output will appear here"></textarea>
+      <div class="meta">Tip: For very large counts (>100k) generation may take a moment; try smaller numbers on mobile. Max allowed = 1,000,000.</div>
+    </div>
+
+    <footer>Made for you — type, press Generate, then Copy or Download.</footer>
+  </div>
+
+  <script>
+    const text = document.getElementById('text')
+    const count = document.getElementById('count')
+    const generate = document.getElementById('generate')
+    const output = document.getElementById('output')
+    const copyBtn = document.getElementById('copy')
+    const downloadBtn = document.getElementById('download')
+    const format = document.getElementById('format')
+    const includeIndex = document.getElementById('includeIndex')
+    const estimate = document.getElementById('estimate')
+    const clearBtn = document.getElementById('clear')
+
+    function estimateSize(singleText, n, fmt, withIndex){
+      let sep = '\n'
+      if(fmt==='inline') sep = ' '
+      if(fmt==='csv') sep = ','
+      let per = singleText.length + sep.length
+      if(withIndex) per += (String(n).length + 2) // rough
+      return per * n
+    }
+
+    function humanFileSize(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    function updateEstimate(){
+      const n = Math.max(1, Math.min(1000000, Number(count.value)||1))
+      const s = estimateSize(text.value, n, format.value, includeIndex.checked)
+      estimate.textContent = 'Estimated size: ' + humanFileSize(s)
+    }
+
+    text.addEventListener('input', updateEstimate)
+    count.addEventListener('input', updateEstimate)
+    format.addEventListener('change', updateEstimate)
+    includeIndex.addEventListener('change', updateEstimate)
+    updateEstimate()
+
+    generate.addEventListener('click', ()=>{
+      const t = text.value || ''
+      let n = Number(count.value) || 0
+      if(n < 1) n = 1
+      if(n > 1000000){
+        alert('Maximum 1,000,000 allowed. Choose smaller number.')
+        return
+      }
+      const fmt = format.value
+      const withIndex = includeIndex.checked
+
+      // Build output efficiently
+      const parts = []
+      let sep = '\n'
+      if(fmt==='inline') sep = ' '
+      if(fmt==='csv') sep = ','
+
+      // For very large n avoid per-iteration string concat in some browsers by using array push
+      const showProgress = n > 200000 && typeof window.requestAnimationFrame === 'function'
+
+      if(!showProgress){
+        for(let i=1;i<=n;i++){
+          if(withIndex) parts.push(i + '. ' + t)
+          else parts.push(t)
+        }
+        output.value = parts.join(sep)
+        updateEstimate()
+        return
+      }
+
+      // Progressive generation for huge output (keeps UI responsive)
+      output.value = ''
+      let i = 1
+      function chunk(){
+        const chunkSize = 5000
+        const arr = []
+        const end = Math.min(n, i + chunkSize - 1)
+        for(; i<=end; i++){
+          if(withIndex) arr.push(i + '. ' + t)
+          else arr.push(t)
+        }
+        output.value += arr.join(sep)
+        if(i <= n){
+          if(i <= n) output.value += sep
+          requestAnimationFrame(chunk)
+        } else {
+          updateEstimate()
+        }
+      }
+      chunk()
+    })
+
+    copyBtn.addEventListener('click', async ()=>{
+      try{
+        await navigator.clipboard.writeText(output.value)
+        copyBtn.textContent = 'Copied ✅'
+        setTimeout(()=>copyBtn.textContent='Copy output',1200)
+      }catch(e){
+        // fallback
+        output.select()
+        document.execCommand('copy')
+        copyBtn.textContent = 'Copied ✅'
+        setTimeout(()=>copyBtn.textContent='Copy output',1200)
+      }
+    })
+
+    downloadBtn.addEventListener('click', ()=>{
+      const blob = new Blob([output.value], {type:'text/plain;charset=utf-8'})
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      const safeName = 'generated.txt'
+      a.download = safeName
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      downloadBtn.textContent = 'Downloaded ✅'
+      setTimeout(()=>downloadBtn.textContent='Download .txt',1200)
+    })
+
+    clearBtn.addEventListener('click', ()=>{output.value='';})
+
+    // keyboard shortcut: Ctrl+Enter to generate
+    document.addEventListener('keydown', (e)=>{if((e.ctrlKey||e.metaKey) && e.key==='Enter'){generate.click()}})
+  </script>
+</body>
+</html>
